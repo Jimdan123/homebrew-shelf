@@ -1,34 +1,35 @@
 /* Homebrew Shelf: browse Universal-DB and install 3DS homebrew over Wi-Fi. */
 #include "catalog.h"
+#include "draw.h"
 #include "install.h"
 #include "net.h"
+#include "ui.h"
 #include <3ds.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define CATALOG_URL "https://db.universal-team.net/data/full.json"
+#define ICONS_URL "https://db.universal-team.net/unistore/universal-db-%d.t3x"
 #define MAX_CATALOG (8 * 1024 * 1024)
-#define ROWS 26
+#define MAX_ICONS (4 * 1024 * 1024)
 
-static PrintConsole top, bottom;
 static Catalog catalog;
-static size_t *shown, shownCount, cursor;
-static char search[64];
-
-static const char *const categories[] = {NULL, "game", "utility", "app", "emulator", "media", "save-tool"};
-static size_t category;
+static Browser browser = {.catalog = &catalog};
 
 /* ---------- downloading ---------- */
 
+static const char *progressTitle;
+static const Entry *progressEntry;
+
 typedef struct {
     char *data;
-    size_t len;
+    size_t len, max;
 } Buffer;
 
 static bool toMemory(void *user, const void *data, size_t len) {
     Buffer *b = user;
-    if (b->len + len > MAX_CATALOG) return false;
+    if (b->len + len > b->max) return false;
     memcpy(b->data + b->len, data, len);
     b->len += len;
     return true;
@@ -40,207 +41,194 @@ static bool showProgress(void *user, unsigned long long now, unsigned long long 
     hidScanInput();
     if (hidKeysDown() & KEY_B) return false;
     u64 t = osGetTime();
-    if (t - last < 200) return true;
-    last = t;
-    consoleSelect(&bottom);
-    if (total) {
-        int filled = (int)(now * 30 / total);
-        printf("\x1b[24;1H [");
-        for (int i = 0; i < 30; i++) putchar(i < filled ? '#' : '-');
-        printf("] %3d%%", (int)(now * 100 / total));
+    if (t - last >= 100) {
+        last = t;
+        uiProgress(progressTitle, progressEntry, now, total);
     }
-    printf("\x1b[25;1H %.1f MB   B: cancel   ", now / 1048576.0);
-    fflush(stdout);
-    gfxFlushBuffers();
     return true;
 }
 
-static bool loadCatalog(char *err, size_t errSize) {
-    Buffer b = {malloc(MAX_CATALOG), 0};
-    if (!b.data) {
+static bool fetch(const char *url, Buffer *b, size_t max, char *err, size_t errSize) {
+    *b = (Buffer){malloc(max), 0, max};
+    if (!b->data) {
         snprintf(err, errSize, "Out of memory");
         return false;
     }
-    bool ok = netDownload(CATALOG_URL, toMemory, showProgress, &b, err, errSize) &&
+    return netDownload(url, toMemory, showProgress, b, err, errSize);
+}
+
+static bool loadCatalog(char *err, size_t errSize) {
+    Buffer b;
+    progressTitle = "Getting the app list";
+    bool ok = fetch(CATALOG_URL, &b, MAX_CATALOG, err, errSize) &&
               catalogParse(&catalog, b.data, b.len, err, errSize);
     free(b.data);
     return ok;
 }
 
-/* ---------- screens ---------- */
+/* Icons are a bonus: if they fail to load, the app shows letters instead. */
+static void loadIcons(void) {
+    int highest = -1;
+    for (size_t i = 0; i < catalog.count; i++)
+        if (catalog.items[i].icon > highest) highest = catalog.items[i].icon;
+    progressTitle = "Getting the icons";
+    bool ok = true;
+    for (int n = 0; ok && n < 8 && drawIconCount() <= highest; n++) {
+        char url[128], err[256];
+        Buffer b;
+        snprintf(url, sizeof(url), ICONS_URL, n);
+        ok = fetch(url, &b, MAX_ICONS, err, sizeof(err)) && drawAddIconSheet(b.data, b.len);
+        free(b.data);
+    }
+}
+
+/* ---------- actions ---------- */
+
+static void lockConsole(bool lock) {
+    aptSetHomeAllowed(!lock);
+    aptSetSleepAllowed(!lock);
+}
 
 static void applyFilter(void) {
-    shownCount = 0;
-    cursor = 0;
+    browser.shownCount = browser.cursor = 0;
     for (size_t i = 0; i < catalog.count; i++)
-        if (entryMatches(&catalog.items[i], categories[category], search)) shown[shownCount++] = i;
-}
-
-static void drawList(void) {
-    consoleSelect(&top);
-    consoleClear();
-    printf("\x1b[36mHomebrew Shelf\x1b[0m  %s  %u found", categories[category] ? categories[category] : "all",
-           (unsigned)shownCount);
-    if (search[0]) printf("  \"%.12s\"", search);
-    size_t first = cursor / ROWS * ROWS;
-    for (size_t i = 0; i < ROWS && first + i < shownCount; i++) {
-        const Entry *e = &catalog.items[shown[first + i]];
-        printf("\x1b[%u;1H%s%c %-46.46s\x1b[0m", (unsigned)i + 3, first + i == cursor ? "\x1b[7m" : "",
-               first + i == cursor ? '>' : ' ', e->title);
-    }
-}
-
-static void drawDetails(void) {
-    consoleSelect(&bottom);
-    consoleClear();
-    if (shownCount) {
-        const Entry *e = &catalog.items[shown[cursor]];
-        printf("\x1b[33m%.78s\x1b[0m\nby %.70s\n\n%.400s\n\n", e->title, e->author, e->description);
-        printf("Type: %.70s\nFile: %.70s\nSize: %.1f MB\n", e->categories, e->file, e->size / 1048576.0);
-    } else {
-        printf("Nothing matches. Press X to change the search\nor Y to change the category.\n");
-    }
-    printf("\x1b[28;1HA install  X search  Y category");
-    printf("\x1b[29;1HUp/Down move  L/R page  START exit");
+        if (entryMatches(&catalog.items[i], uiCategories[browser.category], browser.search))
+            browser.shown[browser.shownCount++] = i;
 }
 
 static void askSearch(void) {
     SwkbdState kb;
-    char text[sizeof(search)] = "";
-    swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, sizeof(search) - 1);
+    char text[sizeof(browser.search)] = "";
+    swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, 30);
     swkbdSetHintText(&kb, "Search (leave empty for all)");
-    swkbdSetInitialText(&kb, search);
+    swkbdSetInitialText(&kb, browser.search);
     if (swkbdInputText(&kb, text, sizeof(text)) == SWKBD_BUTTON_CONFIRM) {
-        strcpy(search, text);
+        strcpy(browser.search, text);
         applyFilter();
     }
 }
 
-/* Waits for one of the buttons. Returns 0 if the app is being closed. */
-static u32 waitKey(u32 keys) {
+static void messageBox(const char *title, bool good, const char *body, const char *hint, u32 keys) {
     while (aptMainLoop()) {
         hidScanInput();
-        u32 k = hidKeysDown() & keys;
-        if (k) return k;
-        gfxFlushBuffers();
-        gspWaitForVBlank();
+        if (hidKeysDown() & keys) break;
+        uiMessage(title, good, body, hint);
     }
-    return 0;
 }
 
 static void installSelected(void) {
-    const Entry *e = &catalog.items[shown[cursor]];
-    consoleSelect(&bottom);
-    consoleClear();
-    printf("Install this?\n\n\x1b[33m%.78s\x1b[0m\n%.78s\n%.1f MB\n\nFrom: %.150s\n\nA: install   B: back", e->title,
-           e->file, e->size / 1048576.0, e->url);
-    if (waitKey(KEY_A | KEY_B) != KEY_A) return;
+    const Entry *e = &catalog.items[browser.shown[browser.cursor]];
+    u32 key = 0;
+    while (!key && aptMainLoop()) {
+        hidScanInput();
+        key = hidKeysDown() & (KEY_A | KEY_B);
+        uiConfirm(e);
+    }
+    if (key != KEY_A) return;
 
-    consoleClear();
-    printf("Installing %.60s...\n\nKeep the console on and near your Wi-Fi.", e->title);
     char err[256] = "";
-    aptSetHomeAllowed(false);
-    aptSetSleepAllowed(false);
+    progressTitle = "Installing";
+    progressEntry = e;
+    lockConsole(true);
     bool ok = installFromUrl(e->url, e->size, showProgress, err, sizeof(err));
-    aptSetSleepAllowed(true);
-    aptSetHomeAllowed(true);
+    lockConsole(false);
+    progressEntry = NULL;
+    if (ok) messageBox("Installed!", true, "You'll find it on your HOME Menu.", "A OK", KEY_A | KEY_B);
+    else messageBox("Not installed", false, err, "A OK", KEY_A | KEY_B);
+}
 
-    consoleClear();
-    if (ok) printf("\x1b[32mInstalled!\x1b[0m\n\nIt will be on your HOME Menu.");
-    else printf("\x1b[31mNot installed\x1b[0m\n\n%s", err);
-    printf("\n\nPress A to go back.");
-    waitKey(KEY_A | KEY_B);
+static void moveCursor(u32 keys) {
+    size_t n = browser.shownCount, c = browser.cursor;
+    if (!n) return;
+    if (keys & KEY_RIGHT) c = (c + 1) % n;
+    else if (keys & KEY_LEFT) c = (c + n - 1) % n;
+    else if (keys & KEY_DOWN) c = c + GRID_COLS < n ? c + GRID_COLS : n - 1;
+    else if (keys & KEY_UP) c = c >= GRID_COLS ? c - GRID_COLS : 0;
+    else if (keys & KEY_R) c = c + PAGE_SIZE < n ? c + PAGE_SIZE : n - 1;
+    else if (keys & KEY_L) c = c >= PAGE_SIZE ? c - PAGE_SIZE : 0;
+    browser.cursor = c;
+}
+
+/* Tap a tab to switch, an icon to select it, or the selected icon to install it. */
+static void touch(void) {
+    touchPosition p;
+    hidTouchRead(&p);
+    int tab = uiHitTab(p.px, p.py), icon = uiHitIcon(p.px, p.py);
+    if (tab >= 0) {
+        browser.category = tab;
+        applyFilter();
+    } else if (icon >= 0) {
+        size_t i = browser.cursor / PAGE_SIZE * PAGE_SIZE + (size_t)icon;
+        if (i >= browser.shownCount) return;
+        if (i == browser.cursor) installSelected();
+        else browser.cursor = i;
+    }
 }
 
 /* ---------- start ---------- */
 
 static void run(void) {
     char err[256] = "";
-    printf("Loading the homebrew list...\n");
-    gfxFlushBuffers();
-    aptSetHomeAllowed(false);
-    aptSetSleepAllowed(false);
+    lockConsole(true);
     bool ok = loadCatalog(err, sizeof(err));
-    aptSetSleepAllowed(true);
-    aptSetHomeAllowed(true);
     if (ok) {
-        shown = malloc(catalog.count * sizeof(*shown));
-        if (!shown) {
+        browser.shown = malloc(catalog.count * sizeof(*browser.shown));
+        if (browser.shown) {
+            loadIcons();
+        } else {
             ok = false;
             snprintf(err, sizeof(err), "Out of memory");
         }
     }
+    lockConsole(false);
     if (!ok) {
-        consoleClear();
-        printf("Could not load the list:\n%s\n\nPress START to exit.", err);
-        waitKey(KEY_START);
+        messageBox("Could not load the list", false, err, "START Exit", KEY_START);
         return;
     }
 
     applyFilter();
-    bool redraw = true;
-    hidSetRepeatParameters(20, 4);
+    hidSetRepeatParameters(20, 5);
     while (aptMainLoop()) {
-        if (redraw) {
-            drawList();
-            drawDetails();
-            redraw = false;
-        }
-        gfxFlushBuffers();
-        gspWaitForVBlank();
         hidScanInput();
-        u32 down = hidKeysDown(), rep = hidKeysDownRepeat();
+        u32 down = hidKeysDown();
         if (down & KEY_START) break;
-
-        size_t before = cursor;
-        if (shownCount) {
-            if (rep & KEY_DOWN) cursor = (cursor + 1) % shownCount;
-            else if (rep & KEY_UP) cursor = (cursor + shownCount - 1) % shownCount;
-            else if (rep & KEY_R) cursor = cursor + ROWS < shownCount ? cursor + ROWS : shownCount - 1;
-            else if (rep & KEY_L) cursor = cursor > ROWS ? cursor - ROWS : 0;
-        }
-        redraw = cursor != before;
-
+        moveCursor(hidKeysDownRepeat());
         if (down & KEY_X) {
             askSearch();
-            redraw = true;
         } else if (down & KEY_Y) {
-            category = (category + 1) % (sizeof(categories) / sizeof(*categories));
+            browser.category = (browser.category + 1) % CATEGORY_COUNT;
             applyFilter();
-            redraw = true;
-        } else if ((down & KEY_A) && shownCount) {
+        } else if (down & KEY_TOUCH) {
+            touch();
+        } else if ((down & KEY_A) && browser.shownCount) {
             installSelected();
-            redraw = true;
         }
+        uiBrowse(&browser);
     }
 }
 
 int main(void) {
     gfxInitDefault();
-    consoleInit(GFX_TOP, &top);
-    consoleInit(GFX_BOTTOM, &bottom);
     osSetSpeedupEnable(true); /* New 3DS only, harmless on others */
-
-    bool romfs = R_SUCCEEDED(romfsInit());
-    bool am = R_SUCCEEDED(amInit());
-    bool net = netInit();
-
-    if (romfs && am && net) {
-        run();
-    } else {
-        printf("Could not start:\n");
-        if (!romfs) printf("- app files missing\n");
-        if (!am) printf("- installer not available. Custom firmware\n  (Luma3DS) is needed.\n");
-        if (!net) printf("- network failed. Is Wi-Fi on?\n");
-        printf("\nPress START to exit.");
-        waitKey(KEY_START);
+    if (drawInit()) {
+        bool romfs = R_SUCCEEDED(romfsInit());
+        bool am = R_SUCCEEDED(amInit());
+        bool net = netInit();
+        if (romfs && am && net)
+            run();
+        else
+            messageBox("Could not start", false,
+                       !am    ? "The installer is not available. This app needs custom firmware (Luma3DS)."
+                       : !net ? "The network did not start. Is Wi-Fi on?"
+                              : "The app's own files are missing. Try installing it again.",
+                       "START Exit", KEY_START);
+        free(browser.shown);
+        catalogFree(&catalog);
+        netExit();
+        if (am) amExit();
+        if (romfs) romfsExit();
     }
-
-    free(shown);
-    catalogFree(&catalog);
-    netExit();
-    if (am) amExit();
-    if (romfs) romfsExit();
+    drawExit();
     gfxExit();
     return 0;
 }

@@ -6,6 +6,7 @@ typedef struct {
     char *title, *author, *description, *categories;
     char *file; /* CIA file name */
     char *url;
+    int icon;   /* running index into the icon sheets, -1 if none */
     unsigned long long size; /* bytes, 0 if unknown */
 } Entry;
 

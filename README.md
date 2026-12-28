@@ -12,7 +12,7 @@ and installs it over Wi-Fi. It needs a 3DS with custom firmware (Luma3DS).
 ## Build on your computer
 
 1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools.
-2. Install the libraries: `(dkp-)pacman -S 3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib 3ds-jansson`
+2. Install the libraries: `(dkp-)pacman -S 3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib 3ds-jansson citro2d`
 3. Run `make` in this folder.
 
 ## Install with a QR code
@@ -28,21 +28,24 @@ The build adds the files to it after a few minutes.
 Copy `homebrew-shelf.3dsx` to the `3ds` folder on the SD card, then open it from the
 Homebrew Launcher.
 
-| Button | Action |
+| Control | Action |
 | --- | --- |
-| Up / Down | Move |
+| D-Pad | Move |
 | L / R | Page |
 | A | Install (asks first) |
-| B | Cancel a download |
+| B | Back, or cancel a download |
 | X | Search |
-| Y | Change category |
+| Y | Next shelf (category) |
+| Touch | Tap a tab, tap an icon to select it, tap it again to install |
 | START | Exit |
 
 If the app says it can't verify the server, check the date and time on the 3DS.
 
 ## Code
 
-- `source/main.c`: screens and buttons
+- `source/main.c`: start-up, buttons and touch
+- `source/ui.c`: the screens
+- `source/draw.c`: drawing with the 3DS GPU
 - `source/catalog.c`: reads the homebrew list
 - `source/net.c`: HTTPS downloads
 - `source/install.c`: streams a CIA into the system installer

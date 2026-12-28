@@ -5,16 +5,18 @@
 #include <string.h>
 #include <strings.h>
 
-/* The 3DS text console only draws ASCII, so replace everything else. */
-static char *asciiCopy(const char *s) {
+/* Copies text on one line. Drops 4-byte UTF-8 characters (emoji), which the 3DS font lacks. */
+static char *cleanCopy(const char *s) {
     if (!s) s = "";
     char *out = malloc(strlen(s) + 1), *o = out;
     if (!out) return NULL;
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
-        if (c >= 0x20 && c < 0x7F) *o++ = c;
-        else if (c == '\n' || c == '\t') *o++ = ' ';
-        else if (c >= 0xC0) *o++ = '?'; /* first byte of a UTF-8 character */
+        if (c >= 0xF0) {
+            while (((unsigned char)s[1] & 0xC0) == 0x80) s++;
+        } else {
+            *o++ = c < 0x20 || c == 0x7F ? ' ' : (char)c;
+        }
     }
     *o = 0;
     return out;
@@ -43,7 +45,7 @@ static char *joinCategories(json_t *arr) {
         if (!s || n + strlen(s) + 3 > sizeof(buf)) continue;
         n += snprintf(buf + n, sizeof(buf) - n, "%s%s", n ? ", " : "", s);
     }
-    return asciiCopy(buf);
+    return cleanCopy(buf);
 }
 
 static void entryFree(Entry *e) {
@@ -63,13 +65,15 @@ static bool addEntry(Catalog *c, json_t *app, const char *file, json_t *dl) {
         c->items = p;
         c->capacity = cap;
     }
+    json_t *icon = json_object_get(app, "icon_index");
     Entry e = {
-        .title = asciiCopy(str(app, "title")),
-        .author = asciiCopy(str(app, "author")),
-        .description = asciiCopy(str(app, "description")),
+        .title = cleanCopy(str(app, "title")),
+        .author = cleanCopy(str(app, "author")),
+        .description = cleanCopy(str(app, "description")),
         .categories = joinCategories(json_object_get(app, "categories")),
-        .file = asciiCopy(file),
+        .file = cleanCopy(file),
         .url = strdup(str(dl, "url")),
+        .icon = json_is_integer(icon) ? (int)json_integer_value(icon) : -1,
         .size = (unsigned long long)json_integer_value(json_object_get(dl, "size")),
     };
     if (!e.title || !e.author || !e.description || !e.categories || !e.file || !e.url) {
