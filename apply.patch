@@ -1,0 +1,27 @@
+diff --git a/source/main.c b/source/main.c
+--- a/source/main.c
++++ b/source/main.c
+@@ -1,5 +1,6 @@
+ /* Homebrew Shelf: browse Universal-DB and install 3DS homebrew over Wi-Fi. */
+ #include "catalog.h"
++#include "archive.h"
+ #include "draw.h"
+ #include "install.h"
+ #include "net.h"
+@@ -172,6 +173,7 @@
+         hidScanInput();
+         u32 down = hidKeysDown();
+         if (down & KEY_START) break;
++        if (down & KEY_SELECT) archiveInstall();
+         moveCursor(hidKeysDownRepeat());
+         if (down & KEY_X) {
+             askSearch();
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -34,6 +34,7 @@
+ | X | Search |
+ | Y | Next shelf (category) |
++| SELECT | Install a CIA directly from Archive.org (enter item ID and exact filename) |
+ | Touch | Tap a tab, tap an icon to select it, tap it again to install |
+ | START | Exit |
