@@ -15,12 +15,12 @@
 #define MAX_ICONS (4 * 1024 * 1024)
 
 static Catalog catalog;
-static Browser browser = {.catalog = &catalog};
+static Browser browser = {.catalog = &catalog, .category = 1}; /* start on games */
 
 /* ---------- downloading ---------- */
 
 static const char *progressTitle;
-static const Entry *progressEntry;
+static bool installing;
 
 typedef struct {
     char *data;
@@ -43,7 +43,7 @@ static bool showProgress(void *user, unsigned long long now, unsigned long long 
     u64 t = osGetTime();
     if (t - last >= 100) {
         last = t;
-        uiProgress(progressTitle, progressEntry, now, total);
+        uiProgress(progressTitle, installing ? &browser : NULL, now, total);
     }
     return true;
 }
@@ -100,7 +100,7 @@ static void askSearch(void) {
     SwkbdState kb;
     char text[sizeof(browser.search)] = "";
     swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, 30);
-    swkbdSetHintText(&kb, "Search (leave empty for all)");
+    swkbdSetHintText(&kb, "Search by name (leave empty for all)");
     swkbdSetInitialText(&kb, browser.search);
     if (swkbdInputText(&kb, text, sizeof(text)) == SWKBD_BUTTON_CONFIRM) {
         strcpy(browser.search, text);
@@ -122,17 +122,18 @@ static void installSelected(void) {
     while (!key && aptMainLoop()) {
         hidScanInput();
         key = hidKeysDown() & (KEY_A | KEY_B);
-        uiConfirm(e);
+        uiConfirm(&browser);
     }
     if (key != KEY_A) return;
 
     char err[256] = "";
     progressTitle = "Installing";
-    progressEntry = e;
+    installing = true;
     lockConsole(true);
     bool ok = installFromUrl(e->url, e->size, showProgress, err, sizeof(err));
     lockConsole(false);
-    progressEntry = NULL;
+    installing = false;
+    markInstalled(&catalog);
     if (ok) messageBox("Installed!", true, "You'll find it on your HOME Menu.", "A OK", KEY_A | KEY_B);
     else messageBox("Not installed", false, err, "A OK", KEY_A | KEY_B);
 }
@@ -149,20 +150,18 @@ static void moveCursor(u32 keys) {
     browser.cursor = c;
 }
 
-/* Tap a tab to switch, an icon to select it, or the selected icon to install it. */
+static void nextCategory(void) {
+    browser.category = (browser.category + 1) % CATEGORY_COUNT;
+    applyFilter();
+}
+
 static void touch(void) {
     touchPosition p;
     hidTouchRead(&p);
-    int tab = uiHitTab(p.px, p.py), icon = uiHitIcon(p.px, p.py);
-    if (tab >= 0) {
-        browser.category = tab;
-        applyFilter();
-    } else if (icon >= 0) {
-        size_t i = browser.cursor / PAGE_SIZE * PAGE_SIZE + (size_t)icon;
-        if (i >= browser.shownCount) return;
-        if (i == browser.cursor) installSelected();
-        else browser.cursor = i;
-    }
+    Hit hit = uiHit(p.px, p.py);
+    if (hit == HIT_SEARCH) askSearch();
+    else if (hit == HIT_CATEGORY) nextCategory();
+    else if (hit == HIT_INSTALL && browser.shownCount) installSelected();
 }
 
 /* ---------- start ---------- */
@@ -174,6 +173,7 @@ static void run(void) {
     if (ok) {
         browser.shown = malloc(catalog.count * sizeof(*browser.shown));
         if (browser.shown) {
+            markInstalled(&catalog);
             loadIcons();
         } else {
             ok = false;
@@ -196,8 +196,7 @@ static void run(void) {
         if (down & KEY_X) {
             askSearch();
         } else if (down & KEY_Y) {
-            browser.category = (browser.category + 1) % CATEGORY_COUNT;
-            applyFilter();
+            nextCategory();
         } else if (down & KEY_TOUCH) {
             touch();
         } else if ((down & KEY_A) && browser.shownCount) {

@@ -35,8 +35,8 @@ Homebrew Launcher.
 | A | Install (asks first) |
 | B | Back, or cancel a download |
 | X | Search |
-| Y | Next shelf (category) |
-| Touch | Tap a tab, tap an icon to select it, tap it again to install |
+| Y | Next category (opens on games) |
+| Touch | Tap the search bar, the Install button or the category name |
 | START | Exit |
 
 If the app says it can't verify the server, check the date and time on the 3DS.

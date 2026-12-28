@@ -7,6 +7,8 @@ typedef struct {
     char *file; /* CIA file name */
     char *url;
     int icon;   /* running index into the icon sheets, -1 if none */
+    unsigned uniqueId; /* the app's ID on the console, 0 if unknown or unclear */
+    bool installed;
     unsigned long long size; /* bytes, 0 if unknown */
 } Entry;
 

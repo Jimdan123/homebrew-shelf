@@ -57,7 +57,7 @@ static void entryFree(Entry *e) {
     free(e->url);
 }
 
-static bool addEntry(Catalog *c, json_t *app, const char *file, json_t *dl) {
+static bool addEntry(Catalog *c, json_t *app, const char *file, json_t *dl, unsigned uniqueId) {
     if (c->count == c->capacity) {
         size_t cap = c->capacity ? c->capacity * 2 : 128;
         Entry *p = realloc(c->items, cap * sizeof(Entry));
@@ -74,6 +74,7 @@ static bool addEntry(Catalog *c, json_t *app, const char *file, json_t *dl) {
         .file = cleanCopy(file),
         .url = strdup(str(dl, "url")),
         .icon = json_is_integer(icon) ? (int)json_integer_value(icon) : -1,
+        .uniqueId = uniqueId,
         .size = (unsigned long long)json_integer_value(json_object_get(dl, "size")),
     };
     if (!e.title || !e.author || !e.description || !e.categories || !e.file || !e.url) {
@@ -90,6 +91,34 @@ static int byTitle(const void *a, const void *b) {
     return r ? r : strcasecmp(x->file, y->file);
 }
 
+static bool isCia(const char *file) {
+    size_t n = strlen(file);
+    return n >= 4 && !strcasecmp(file + n - 4, ".cia");
+}
+
+/* Only trust the ID when the app has exactly one CIA and one ID. */
+static unsigned findUniqueId(json_t *app) {
+    json_t *ids = json_object_get(app, "unique_ids"), *dl;
+    const char *file;
+    int cias = 0;
+    json_object_foreach(json_object_get(app, "downloads"), file, dl) cias += isCia(file);
+    return cias == 1 && json_array_size(ids) == 1 ? (unsigned)json_integer_value(json_array_get(ids, 0)) : 0;
+}
+
+/* A few apps share an ID, so finding it on the console would not say which one it is. */
+static void dropSharedIds(Catalog *c) {
+    for (size_t i = 0; i < c->count; i++) {
+        unsigned id = c->items[i].uniqueId;
+        bool shared = false;
+        for (size_t j = i + 1; id && j < c->count; j++)
+            if (c->items[j].uniqueId == id) {
+                c->items[j].uniqueId = 0;
+                shared = true;
+            }
+        if (shared) c->items[i].uniqueId = 0;
+    }
+}
+
 bool catalogParse(Catalog *out, const char *json, size_t len, char *err, size_t errSize) {
     memset(out, 0, sizeof(*out));
     json_error_t je;
@@ -104,14 +133,14 @@ bool catalogParse(Catalog *out, const char *json, size_t len, char *err, size_t 
     json_t *app;
     json_array_foreach(root, i, app) {
         if (!arrayHas(json_object_get(app, "systems"), "3DS")) continue;
+        unsigned uniqueId = findUniqueId(app);
         const char *file;
         json_t *dl;
         json_object_foreach(json_object_get(app, "downloads"), file, dl) {
-            size_t n = strlen(file);
             const char *url = str(dl, "url");
-            if (n < 4 || strcasecmp(file + n - 4, ".cia")) continue;
+            if (!isCia(file)) continue;
             if (!url || strncmp(url, "https://", 8)) continue;
-            if (!addEntry(out, app, file, dl)) {
+            if (!addEntry(out, app, file, dl, uniqueId)) {
                 snprintf(err, errSize, "Out of memory");
                 json_decref(root);
                 catalogFree(out);
@@ -125,6 +154,7 @@ bool catalogParse(Catalog *out, const char *json, size_t len, char *err, size_t 
         catalogFree(out);
         return false;
     }
+    dropSharedIds(out);
     qsort(out->items, out->count, sizeof(Entry), byTitle);
     return true;
 }

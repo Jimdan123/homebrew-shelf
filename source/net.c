@@ -58,7 +58,7 @@ bool netDownload(const char *url, NetSink sink, NetProgress progress, void *user
     char detail[CURL_ERROR_SIZE] = "";
 
     curl_easy_setopt(c, CURLOPT_URL, url);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, "homebrew-shelf/1.1");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "homebrew-shelf/1.2");
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L); /* GitHub releases redirect */

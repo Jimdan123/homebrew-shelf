@@ -1,4 +1,4 @@
-/* All the screens. The top screen shows the selected app; the touch screen is a set of shelves. */
+/* All the screens. The top screen is only icons; the touch screen has search and the selected app. */
 #include "ui.h"
 #include "draw.h"
 #include <stdio.h>
@@ -6,8 +6,6 @@
 
 #define BG RGB(27, 36, 66)
 #define PANEL RGB(43, 58, 103)
-#define WOOD RGB(196, 148, 96)
-#define WOOD_DARK RGB(132, 94, 58)
 #define CREAM RGB(244, 228, 193)
 #define WHITE RGB(255, 255, 255)
 #define MUTED RGB(164, 176, 210)
@@ -15,15 +13,23 @@
 #define TEAL RGB(78, 205, 196)
 #define RED RGB(255, 107, 107)
 
-#define TAB_H 26
-#define TAB_W (320.0f / CATEGORY_COUNT)
-#define CELL_W 64
-#define CELL_H 64
-#define GRID_Y 28
 #define ICON 48
+#define CELL_W 64
+#define CELL_H 76
+#define GRID_X 8
+#define GRID_Y 6
+
+#define SEARCH_Y 14
+#define SEARCH_H 40
+#define BUTTON_X 210
+#define BUTTON_Y 68
+#define BUTTON_W 94
+#define BUTTON_H 36
+#define FOOTER_Y 218
 
 const char *const uiCategories[CATEGORY_COUNT] = {NULL, "game", "utility", "app", "emulator", "media", "save-tool"};
-static const char *const tabNames[CATEGORY_COUNT] = {"All", "Games", "Tools", "Apps", "Emus", "Media", "Saves"};
+static const char *const categoryNames[CATEGORY_COUNT] = {"Everything", "Games", "Tools", "Apps",
+                                                          "Emulators", "Media", "Save tools"};
 
 /* ---------- text ---------- */
 
@@ -89,19 +95,64 @@ static void centered(float mid, float y, float scale, uint32_t color, const char
 
 /* ---------- pieces ---------- */
 
-static void appIcon(const Entry *e, float x, float y, float scale) {
-    float size = ICON * scale;
-    if (drawIcon(e->icon, x, y, scale)) return;
-    char letter[2] = {(e->title[0] & 0x80) ? '?' : e->title[0], 0};
-    drawRect(x, y, size, size, TEAL);
-    centered(x + size / 2, y + size / 2 - 15 * scale, scale, BG, letter);
+static const Entry *selected(const Browser *b) {
+    return b->shownCount ? &b->catalog->items[b->shown[b->cursor]] : NULL;
 }
 
-static float chip(float x, float y, uint32_t color, const char *s) {
-    float w = textWidth(s, 0.42f) + 12;
-    drawRect(x, y, w, 17, color);
-    drawText(x + 6, y + 2, 0.42f, BG, s);
-    return x + w + 6;
+static void appIcon(const Entry *e, float x, float y) {
+    if (drawIcon(e->icon, x, y, 1)) return;
+    char letter[2] = {(e->title[0] & 0x80) ? '?' : e->title[0], 0};
+    drawRect(x, y, ICON, ICON, TEAL);
+    centered(x + ICON / 2, y + 9, 1, BG, letter);
+}
+
+static void checkBadge(float x, float y) {
+    drawCircle(x, y, 9, BG);
+    drawCircle(x, y, 7.5f, TEAL);
+    drawLine(x - 3.5f, y, x - 1, y + 3, 2, BG);
+    drawLine(x - 1, y + 3, x + 4, y - 3, 2, BG);
+}
+
+/* The whole top screen: one page of icons. */
+static void iconGrid(const Browser *b) {
+    drawScreen(SCREEN_TOP, BG);
+    if (!b->shownCount) {
+        centered(200, 105, 0.8f, CREAM, "Nothing found");
+        return;
+    }
+    size_t first = b->cursor / PAGE_SIZE * PAGE_SIZE;
+    for (size_t i = first; i < first + PAGE_SIZE && i < b->shownCount; i++) {
+        const Entry *e = &b->catalog->items[b->shown[i]];
+        float x = GRID_X + (i - first) % GRID_COLS * CELL_W + (CELL_W - ICON) / 2.0f;
+        float y = GRID_Y + (i - first) / GRID_COLS * CELL_H + (CELL_H - ICON) / 2.0f;
+        if (i == b->cursor) {
+            drawRect(x - 5, y - 5, ICON + 10, ICON + 10, ORANGE);
+            drawRect(x - 1, y - 1, ICON + 2, ICON + 2, BG);
+        }
+        appIcon(e, x, y);
+        if (e->installed) checkBadge(x + ICON - 2, y + ICON - 2);
+    }
+}
+
+static void loadingTop(void) {
+    drawScreen(SCREEN_TOP, BG);
+    centered(200, 98, 1, ORANGE, "Homebrew Shelf");
+}
+
+static void searchBar(const char *text) {
+    float r = SEARCH_H / 2.0f, y = SEARCH_Y + r;
+    drawCircle(16 + r, y, r, WHITE);
+    drawCircle(304 - r, y, r, WHITE);
+    drawRect(16 + r, SEARCH_Y, 288 - SEARCH_H, SEARCH_H, WHITE);
+    drawLine(44, y + 3, 49, y + 8, 3, BG);
+    drawCircle(39, y - 2, 7.5f, BG);
+    drawCircle(39, y - 2, 5, WHITE);
+    textBox(58, y - 10, 225, 1, 0.65f, text[0] ? BG : RGB(90, 97, 128), text[0] ? text : "Search");
+}
+
+static void button(const char *label, uint32_t color) {
+    drawRect(BUTTON_X, BUTTON_Y, BUTTON_W, BUTTON_H, color);
+    centered(BUTTON_X + BUTTON_W / 2, BUTTON_Y + 10, 0.55f, BG, label);
 }
 
 static void sizeText(char *out, size_t n, unsigned long long bytes) {
@@ -110,100 +161,62 @@ static void sizeText(char *out, size_t n, unsigned long long bytes) {
     else snprintf(out, n, "%.1f MB", bytes / 1048576.0);
 }
 
-static void topBar(const char *right) {
-    drawRect(0, 0, 400, 26, PANEL);
-    drawRect(0, 26, 400, 2, WOOD);
-    drawText(10, 4, 0.55f, ORANGE, "Homebrew Shelf");
-    if (right) drawText(390 - textWidth(right, 0.45f), 6, 0.45f, MUTED, right);
-}
-
-static void appDetails(const Entry *e, const char *right) {
-    drawScreen(SCREEN_TOP, BG);
-    topBar(right);
-    drawRect(12, 40, 104, 104, CREAM);
-    appIcon(e, 16, 44, 2);
-    int lines = textBox(128, 38, 260, 2, 0.7f, WHITE, e->title);
-    float y = 38 + lines * 21 + 3;
-    textBox(128, y, 260, 1, 0.5f, MUTED, e->author);
-    char size[32];
-    sizeText(size, sizeof(size), e->size);
-    float x = chip(128, y + 21, TEAL, size);
-    if (e->categories[0]) chip(x, y + 21, ORANGE, e->categories);
-    textBox(128, y + 43, 260, 1, 0.42f, MUTED, e->file);
-    textBox(12, 152, 376, 5, 0.52f, CREAM, e->description);
-}
-
-static void footer(const char *s, const char *right) {
-    drawRect(0, 220, 320, 20, PANEL);
-    drawText(8, 223, 0.45f, CREAM, s);
-    if (right) drawText(312 - textWidth(right, 0.45f), 223, 0.45f, MUTED, right);
+static void footer(const char *left, const char *right) {
+    drawRect(0, FOOTER_Y, 320, 240 - FOOTER_Y, PANEL);
+    drawText(12, FOOTER_Y + 4, 0.45f, CREAM, left);
+    if (right) drawText(308 - textWidth(right, 0.45f), FOOTER_Y + 4, 0.45f, MUTED, right);
 }
 
 /* ---------- screens ---------- */
 
 void uiBrowse(const Browser *b) {
-    char text[96];
-    if (b->search[0]) snprintf(text, sizeof(text), "\"%.20s\"  %u found", b->search, (unsigned)b->shownCount);
-    else snprintf(text, sizeof(text), "%u found", (unsigned)b->shownCount);
+    char left[48], right[48], size[32], line[128];
+    const Entry *e = selected(b);
 
     drawFrameBegin();
-    if (b->shownCount) {
-        appDetails(&b->catalog->items[b->shown[b->cursor]], text);
+    iconGrid(b);
+    drawScreen(SCREEN_BOTTOM, BG);
+    searchBar(b->search);
+    if (e) {
+        int lines = textBox(16, 64, 184, 2, 0.65f, WHITE, e->title);
+        sizeText(size, sizeof(size), e->size);
+        snprintf(line, sizeof(line), "%s, %.80s", size, e->author);
+        textBox(16, 64 + lines * 19.5f + 2, 184, 1, 0.45f, MUTED, line);
+        button(e->installed ? "Installed" : "A Install", e->installed ? TEAL : ORANGE);
+        textBox(16, 128, 288, 5, 0.55f, CREAM, e->description);
     } else {
-        drawScreen(SCREEN_TOP, BG);
-        topBar(text);
-        centered(200, 95, 0.7f, WHITE, "This shelf is empty");
-        centered(200, 125, 0.5f, MUTED, "Press X to change the search, or Y for another shelf.");
+        textBox(16, 76, 288, 3, 0.55f, CREAM, "Try another search, or press Y to look somewhere else.");
     }
-
-    drawScreen(SCREEN_BOTTOM, BG);
-    for (int i = 0; i < CATEGORY_COUNT; i++) {
-        bool on = i == b->category;
-        drawRect(i * TAB_W, 0, TAB_W - 1, TAB_H, on ? ORANGE : PANEL);
-        centered((i + 0.5f) * TAB_W, 6, 0.43f, on ? BG : MUTED, tabNames[i]);
-    }
-    size_t first = b->cursor / PAGE_SIZE * PAGE_SIZE;
-    for (int row = 0; row < GRID_ROWS; row++) {
-        float y = GRID_Y + row * CELL_H;
-        drawRect(4, y + 57, 312, 4, WOOD);
-        drawRect(4, y + 61, 312, 2, WOOD_DARK);
-        for (int col = 0; col < GRID_COLS; col++) {
-            size_t i = first + (size_t)(row * GRID_COLS + col);
-            if (i >= b->shownCount) break;
-            float x = col * CELL_W + (CELL_W - ICON) / 2.0f;
-            if (i == b->cursor) drawRect(x - 4, y + 4, ICON + 8, ICON + 5, ORANGE);
-            appIcon(&b->catalog->items[b->shown[i]], x, y + 8, 1);
-        }
-    }
-    snprintf(text, sizeof(text), "%u / %u", (unsigned)(first / PAGE_SIZE + (b->shownCount > 0)),
-             (unsigned)((b->shownCount + PAGE_SIZE - 1) / PAGE_SIZE));
-    footer("A Install   X Search   Y Shelf   L/R Page", text);
+    snprintf(left, sizeof(left), "Y  %s", categoryNames[b->category]);
+    if (e)
+        snprintf(right, sizeof(right), "L/R  Page %u of %u", (unsigned)(b->cursor / PAGE_SIZE + 1),
+                 (unsigned)((b->shownCount + PAGE_SIZE - 1) / PAGE_SIZE));
+    footer(left, e ? right : NULL);
     drawFrameEnd();
 }
 
-void uiConfirm(const Entry *e) {
+void uiConfirm(const Browser *b) {
+    const Entry *e = selected(b);
     drawFrameBegin();
-    appDetails(e, NULL);
+    iconGrid(b);
     drawScreen(SCREEN_BOTTOM, BG);
-    centered(160, 40, 0.7f, WHITE, "Install this app?");
-    drawText(16, 84, 0.45f, MUTED, "Downloads from");
-    textBox(16, 100, 288, 5, 0.45f, CREAM, e->url);
-    footer("A Install   B Back", NULL);
+    centered(160, 24, 0.7f, WHITE, e->installed ? "Install it again?" : "Install this?");
+    textBox(16, 62, 288, 2, 0.6f, ORANGE, e->title);
+    textBox(16, 104, 288, 1, 0.45f, MUTED, e->file);
+    drawText(16, 126, 0.45f, MUTED, "Downloads from");
+    textBox(16, 141, 288, 5, 0.45f, CREAM, e->url);
+    footer("A  Install", "B  Back");
     drawFrameEnd();
 }
 
-void uiProgress(const char *title, const Entry *e, unsigned long long now, unsigned long long total) {
+void uiProgress(const char *title, const Browser *b, unsigned long long now, unsigned long long total) {
     char text[64];
     drawFrameBegin();
-    if (e) {
-        appDetails(e, NULL);
-    } else {
-        drawScreen(SCREEN_TOP, BG);
-        topBar(NULL);
-        centered(200, 105, 0.7f, WHITE, "Stocking the shelves...");
-    }
+    if (b) iconGrid(b);
+    else loadingTop();
     drawScreen(SCREEN_BOTTOM, BG);
-    centered(160, 60, 0.65f, WHITE, title);
+    centered(160, 48, 0.65f, WHITE, title);
+    if (b) textBox(28, 76, 264, 1, 0.5f, MUTED, selected(b)->title);
     drawRect(28, 104, 264, 24, PANEL);
     if (total) {
         float part = now < total ? (float)now / total : 1;
@@ -213,24 +226,23 @@ void uiProgress(const char *title, const Entry *e, unsigned long long now, unsig
         snprintf(text, sizeof(text), "%.1f MB", now / 1048576.0);
     }
     centered(160, 138, 0.5f, CREAM, text);
-    footer("B Cancel", NULL);
+    footer("B  Cancel", NULL);
     drawFrameEnd();
 }
 
 void uiMessage(const char *title, bool good, const char *body, const char *hint) {
     drawFrameBegin();
-    drawScreen(SCREEN_TOP, BG);
-    topBar(NULL);
-    centered(200, 105, 0.8f, good ? TEAL : RED, title);
+    loadingTop();
     drawScreen(SCREEN_BOTTOM, BG);
-    textBox(16, 60, 288, 8, 0.55f, CREAM, body);
+    centered(160, 40, 0.75f, good ? TEAL : RED, title);
+    textBox(16, 80, 288, 8, 0.55f, CREAM, body);
     footer(hint, NULL);
     drawFrameEnd();
 }
 
-int uiHitTab(int x, int y) { return y < TAB_H && x >= 0 && x < 320 ? (int)(x / TAB_W) : -1; }
-
-int uiHitIcon(int x, int y) {
-    if (y < GRID_Y || y >= GRID_Y + GRID_ROWS * CELL_H || x < 0 || x >= 320) return -1;
-    return (y - GRID_Y) / CELL_H * GRID_COLS + x / CELL_W;
+Hit uiHit(int x, int y) {
+    if (y >= SEARCH_Y && y < SEARCH_Y + SEARCH_H && x >= 16 && x < 304) return HIT_SEARCH;
+    if (y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H && x >= BUTTON_X && x < BUTTON_X + BUTTON_W) return HIT_INSTALL;
+    if (y >= FOOTER_Y && x < 150) return HIT_CATEGORY;
+    return HIT_NONE;
 }

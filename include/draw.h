@@ -14,6 +14,8 @@ void drawFrameBegin(void);
 void drawFrameEnd(void);
 void drawScreen(Screen s, uint32_t background);
 void drawRect(float x, float y, float w, float h, uint32_t color);
+void drawCircle(float x, float y, float radius, uint32_t color); /* x, y is the center */
+void drawLine(float x0, float y0, float x1, float y1, float thickness, uint32_t color);
 void drawText(float x, float y, float scale, uint32_t color, const char *text); /* line height is 30 * scale */
 float drawCharWidth(uint32_t codePoint, float scale);
 

@@ -42,6 +42,12 @@ void drawScreen(Screen s, uint32_t background) {
 
 void drawRect(float x, float y, float w, float h, uint32_t color) { C2D_DrawRectSolid(x, y, 0.5f, w, h, color); }
 
+void drawCircle(float x, float y, float radius, uint32_t color) { C2D_DrawCircleSolid(x, y, 0.5f, radius, color); }
+
+void drawLine(float x0, float y0, float x1, float y1, float thickness, uint32_t color) {
+    C2D_DrawLine(x0, y0, color, x1, y1, color, thickness, 0.5f);
+}
+
 void drawText(float x, float y, float scale, uint32_t color, const char *text) {
     C2D_Text t;
     C2D_TextParse(&t, textBuf, text);
