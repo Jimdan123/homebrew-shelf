@@ -59,4 +59,7 @@ jobs:
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" homebrew-shelf.cia homebrew-shelf.3dsx --title "Homebrew Shelf $GITHUB_REF_NAME" --notes "Install the CIA with FBI, or copy the 3DSX to the 3ds folder on your SD card. Needs custom firmware (Luma3DS)."
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --title "Homebrew Shelf $GITHUB_REF_NAME" --notes "Install the CIA with FBI, or copy the 3DSX to the 3ds folder on your SD card. Needs custom firmware (Luma3DS)."
+          gh release upload "$GITHUB_REF_NAME" homebrew-shelf.cia homebrew-shelf.3dsx --clobber

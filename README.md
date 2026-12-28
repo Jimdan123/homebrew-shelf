@@ -20,7 +20,8 @@ and installs it over Wi-Fi. It needs a 3DS with custom firmware (Luma3DS).
 In FBI on the 3DS, choose **Remote Install**, then **Scan QR Code**, and scan `qr.png`.
 It always installs the newest release.
 
-To publish a new version, push a tag such as `v1.0.1`.
+To publish a new version, create a release on GitHub with a new tag such as `v1.0.1`.
+The build adds the files to it after a few minutes.
 
 ## Run the 3DSX
 
