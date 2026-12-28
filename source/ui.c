@@ -31,14 +31,12 @@ const char *const uiCategories[CATEGORY_COUNT] = {NULL, "game", "utility", "app"
 static const char *const categoryNames[CATEGORY_COUNT] = {"Everything", "Games", "Tools", "Apps",
                                                           "Emulators", "Media", "Save tools"};
 
-/* ---------- text ---------- */
-
 static size_t decode(const char *s, uint32_t *cp) {
     unsigned char c = (unsigned char)s[0];
     size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : 3;
     *cp = n == 1 ? c : c & (n == 2 ? 0x1F : 0x0F);
     for (size_t i = 1; i < n; i++) {
-        if (((unsigned char)s[i] & 0xC0) != 0x80) return i; /* broken text: skip it */
+        if (((unsigned char)s[i] & 0xC0) != 0x80) return i;
         *cp = *cp << 6 | ((unsigned char)s[i] & 0x3F);
     }
     return n;
@@ -54,8 +52,6 @@ static float textWidth(const char *s, float scale) {
     return w;
 }
 
-/* Draws up to maxLines lines, breaking at spaces, with "..." if text is left over.
- * Returns how many lines it drew. */
 static int textBox(float x, float y, float width, int maxLines, float scale, uint32_t color, const char *s) {
     float dots = 3 * drawCharWidth('.', scale);
     int line = 0;
@@ -93,8 +89,6 @@ static void centered(float mid, float y, float scale, uint32_t color, const char
     drawText(mid - textWidth(s, scale) / 2, y, scale, color, s);
 }
 
-/* ---------- pieces ---------- */
-
 static const Entry *selected(const Browser *b) {
     return b->shownCount ? &b->catalog->items[b->shown[b->cursor]] : NULL;
 }
@@ -113,7 +107,6 @@ static void checkBadge(float x, float y) {
     drawLine(x - 1, y + 3, x + 4, y - 3, 2, BG);
 }
 
-/* The whole top screen: one page of icons. */
 static void iconGrid(const Browser *b) {
     drawScreen(SCREEN_TOP, BG);
     if (!b->shownCount) {
@@ -167,8 +160,6 @@ static void footer(const char *left, const char *right) {
     if (right) drawText(308 - textWidth(right, 0.45f), FOOTER_Y + 4, 0.45f, MUTED, right);
 }
 
-/* ---------- screens ---------- */
-
 void uiBrowse(const Browser *b) {
     char left[48], right[48], size[32], line[128];
     const Entry *e = selected(b);
@@ -185,9 +176,12 @@ void uiBrowse(const Browser *b) {
         button(e->installed ? "Installed" : "A Install", e->installed ? TEAL : ORANGE);
         textBox(16, 128, 288, 5, 0.55f, CREAM, e->description);
     } else {
-        textBox(16, 76, 288, 3, 0.55f, CREAM, "Try another search, or press Y to look somewhere else.");
+        textBox(16, 76, 288, 3, 0.55f, CREAM, "Try another search, or press SELECT to switch source.");
     }
-    snprintf(left, sizeof(left), "Y  %s", categoryNames[b->category]);
+    if (b->archiveMode)
+        snprintf(left, sizeof(left), "SELECT: Universal-DB");
+    else
+        snprintf(left, sizeof(left), "SELECT: Archive.org");
     if (e)
         snprintf(right, sizeof(right), "L/R  Page %u of %u", (unsigned)(b->cursor / PAGE_SIZE + 1),
                  (unsigned)((b->shownCount + PAGE_SIZE - 1) / PAGE_SIZE));
