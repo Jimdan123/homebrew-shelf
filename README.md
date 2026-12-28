@@ -1,46 +1,43 @@
-Homebrew Shelf — Archive.org browser patch
-============================================
+# Homebrew Shelf
 
-This ZIP overlays five files in the repository:
+A Nintendo 3DS app that lists the CIA files in one preset Archive.org item
+(`GBA-CIA-3DS`) and installs them over Wi-Fi. It needs a 3DS with custom firmware (Luma3DS).
 
-  include/archive.h
-  include/ui.h
-  source/archive.c
-  source/main.c
-  source/ui.c
+The list loads from Archive.org when the app starts. The selected CIA is streamed over HTTPS
+straight into the 3DS installer, which rejects anything that is not a normal application.
+Only install CIA files you are legally entitled to use.
 
-What it adds
-------------
-- Press SELECT in Homebrew Shelf to switch between Universal-DB and Archive.org.
-- Archive.org uses the preset item ID: GBA-CIA-3DS.
-- The app downloads Archive.org metadata and automatically lists its .cia files.
-- D-pad navigation, L/R page movement, X search, A install, B cancel.
-- The selected CIA is streamed directly from HTTPS into the existing 3DS installer.
-- No QR code, manual item ID entry, filename typing, PC-side server, or SD-card removal.
+## Build on GitHub (nothing to install)
 
-Install the patch
------------------
-1. Make a backup or commit your current repository.
-2. Extract this ZIP at the root of your homebrew-shelf repository.
-3. Allow it to overwrite the five files listed above, keeping their folder paths.
-4. Commit and push the changes to GitHub.
-5. Open the repository's Actions tab and run/check the Build workflow.
-6. Download the generated homebrew-shelf.3dsx (and/or CIA) artifact and test it on your 3DS.
+1. Push to `main`, open the **Actions** tab and wait for **Build** to finish.
+2. Download `homebrew-shelf` from the run's page and unzip it.
 
-Controls
---------
-- SELECT: switch source (Universal-DB / Archive.org)
-- D-pad: move selection
-- L / R: move one page
-- X: search
-- A: confirm/install
-- B: cancel current download or leave confirmation
-- START: exit
+To publish a new version, create a release on GitHub with a new tag such as `v1.0.1`.
+The build adds the files to it after a few minutes.
 
-Important
----------
-This patch is written against the repository layout and APIs inspected for
-Jimdan123/homebrew-shelf on 2026-12-28. It has not been compiled with devkitARM
-in this environment. Check the GitHub Actions build before installing it.
-Only install CIA files you are legally entitled to use. The existing installer
-rejects CIA content that is not a normal application.
+## Build on your computer
+
+1. Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools.
+2. Install the libraries: `(dkp-)pacman -S 3ds-dev 3ds-curl 3ds-mbedtls 3ds-zlib 3ds-jansson citro2d`
+3. Run `make` in this folder.
+
+## Install
+
+- CIA: in FBI on the 3DS, choose **Remote Install**, then **Scan QR Code**, and scan `qr.png`.
+  It always installs the newest release.
+- 3DSX: copy `homebrew-shelf.3dsx` to the `3ds` folder on the SD card, then open it from the
+  Homebrew Launcher.
+
+## Controls
+
+| Control | Action |
+| --- | --- |
+| D-Pad | Move |
+| L / R | Page |
+| A | Install (asks first) |
+| B | Back, or cancel a download |
+| X | Search |
+| Touch | Tap the search bar or the Install button |
+| START | Exit |
+
+If the app says it can't verify the server, check the date and time on the 3DS.

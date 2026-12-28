@@ -13,6 +13,7 @@
 typedef struct {
     char *data;
     size_t used, capacity;
+    NetProgress progress;
 } Memory;
 
 static bool memorySink(void *user, const void *data, size_t len) {
@@ -21,6 +22,11 @@ static bool memorySink(void *user, const void *data, size_t len) {
     memcpy(m->data + m->used, data, len);
     m->used += len;
     return true;
+}
+
+/* netDownload hands the same user pointer to both callbacks, so the sink's Memory arrives here too. */
+static bool memoryProgress(void *user, unsigned long long now, unsigned long long total) {
+    return ((Memory *)user)->progress(NULL, now, total);
 }
 
 static bool isCiaPath(const char *name) {
@@ -120,16 +126,12 @@ static bool appendEntry(Catalog *out, const char *name, unsigned long long size,
         .title = copyText(name),
         .author = copyText("Archive.org"),
         .description = copyText("CIA file from the Archive.org GBA-CIA-3DS collection."),
-        .categories = copyText(""),
         .file = copyText(name),
         .url = url,
-        .icon = -1,
-        .uniqueId = 0,
-        .installed = false,
         .size = size
     };
-    if (!e.title || !e.author || !e.description || !e.categories || !e.file || !e.url) {
-        free(e.title); free(e.author); free(e.description); free(e.categories);
+    if (!e.title || !e.author || !e.description || !e.file || !e.url) {
+        free(e.title); free(e.author); free(e.description);
         free(e.file); free(e.url);
         snprintf(err, errSize, "Out of memory");
         return false;
@@ -143,10 +145,9 @@ static int byFilename(const void *a, const void *b) {
     return strcasecmp(x->file, y->file);
 }
 
-bool archiveLoad(Catalog *out, NetProgress progress, void *progressUser,
-                 char *err, size_t errSize) {
+bool archiveLoad(Catalog *out, NetProgress progress, char *err, size_t errSize) {
     memset(out, 0, sizeof(*out));
-    Memory meta = {malloc(META_LIMIT), 0, META_LIMIT};
+    Memory meta = {malloc(META_LIMIT), 0, META_LIMIT, progress};
     if (!meta.data) {
         snprintf(err, errSize, "Out of memory");
         return false;
@@ -154,7 +155,7 @@ bool archiveLoad(Catalog *out, NetProgress progress, void *progressUser,
 
     char url[160];
     snprintf(url, sizeof(url), "https://archive.org/metadata/%s", ARCHIVE_ITEM);
-    bool downloaded = netDownload(url, memorySink, progress, progressUser, err, errSize);
+    bool downloaded = netDownload(url, memorySink, memoryProgress, &meta, err, errSize);
     if (!downloaded) {
         free(meta.data);
         return false;

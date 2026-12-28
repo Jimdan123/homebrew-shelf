@@ -18,8 +18,3 @@ void drawCircle(float x, float y, float radius, uint32_t color); /* x, y is the 
 void drawLine(float x0, float y0, float x1, float y1, float thickness, uint32_t color);
 void drawText(float x, float y, float scale, uint32_t color, const char *text); /* line height is 30 * scale */
 float drawCharWidth(uint32_t codePoint, float scale);
-
-/* Icons come in numbered sheets that share one running index. */
-bool drawAddIconSheet(const void *data, size_t size);
-int drawIconCount(void);
-bool drawIcon(int index, float x, float y, float scale); /* false if there is no such icon */

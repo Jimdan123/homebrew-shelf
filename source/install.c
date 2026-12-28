@@ -130,19 +130,3 @@ bool installFromUrl(const char *url, unsigned long long expectedSize, NetProgres
     free(in.buf);
     return ok;
 }
-
-void markInstalled(Catalog *c) {
-    u32 count = 0, read = 0;
-    if (R_FAILED(AM_GetTitleCount(MEDIATYPE_SD, &count)) || !count) return;
-    u64 *ids = malloc(count * sizeof(u64));
-    if (!ids) return;
-    if (R_SUCCEEDED(AM_GetTitleList(&read, MEDIATYPE_SD, count, ids))) {
-        for (size_t i = 0; i < c->count; i++) {
-            Entry *e = &c->items[i];
-            u64 want = 0x0004000000000000ULL | (u64)e->uniqueId << 8;
-            e->installed = false;
-            for (u32 t = 0; e->uniqueId && t < read && !e->installed; t++) e->installed = ids[t] == want;
-        }
-    }
-    free(ids);
-}

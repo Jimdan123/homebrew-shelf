@@ -27,10 +27,6 @@
 #define BUTTON_H 36
 #define FOOTER_Y 218
 
-const char *const uiCategories[CATEGORY_COUNT] = {NULL, "game", "utility", "app", "emulator", "media", "save-tool"};
-static const char *const categoryNames[CATEGORY_COUNT] = {"Everything", "Games", "Tools", "Apps",
-                                                          "Emulators", "Media", "Save tools"};
-
 static size_t decode(const char *s, uint32_t *cp) {
     unsigned char c = (unsigned char)s[0];
     size_t n = c < 0x80 ? 1 : c < 0xE0 ? 2 : 3;
@@ -94,17 +90,9 @@ static const Entry *selected(const Browser *b) {
 }
 
 static void appIcon(const Entry *e, float x, float y) {
-    if (drawIcon(e->icon, x, y, 1)) return;
     char letter[2] = {(e->title[0] & 0x80) ? '?' : e->title[0], 0};
     drawRect(x, y, ICON, ICON, TEAL);
     centered(x + ICON / 2, y + 9, 1, BG, letter);
-}
-
-static void checkBadge(float x, float y) {
-    drawCircle(x, y, 9, BG);
-    drawCircle(x, y, 7.5f, TEAL);
-    drawLine(x - 3.5f, y, x - 1, y + 3, 2, BG);
-    drawLine(x - 1, y + 3, x + 4, y - 3, 2, BG);
 }
 
 static void iconGrid(const Browser *b) {
@@ -123,7 +111,6 @@ static void iconGrid(const Browser *b) {
             drawRect(x - 1, y - 1, ICON + 2, ICON + 2, BG);
         }
         appIcon(e, x, y);
-        if (e->installed) checkBadge(x + ICON - 2, y + ICON - 2);
     }
 }
 
@@ -161,7 +148,7 @@ static void footer(const char *left, const char *right) {
 }
 
 void uiBrowse(const Browser *b) {
-    char left[48], right[48], size[32], line[128];
+    char right[48], size[32], line[128];
     const Entry *e = selected(b);
 
     drawFrameBegin();
@@ -173,19 +160,15 @@ void uiBrowse(const Browser *b) {
         sizeText(size, sizeof(size), e->size);
         snprintf(line, sizeof(line), "%s, %.80s", size, e->author);
         textBox(16, 64 + lines * 19.5f + 2, 184, 1, 0.45f, MUTED, line);
-        button(e->installed ? "Installed" : "A Install", e->installed ? TEAL : ORANGE);
+        button("A Install", ORANGE);
         textBox(16, 128, 288, 5, 0.55f, CREAM, e->description);
     } else {
-        textBox(16, 76, 288, 3, 0.55f, CREAM, "Try another search, or press SELECT to switch source.");
+        textBox(16, 76, 288, 3, 0.55f, CREAM, "Try another search.");
     }
-    if (b->archiveMode)
-        snprintf(left, sizeof(left), "SELECT: Universal-DB");
-    else
-        snprintf(left, sizeof(left), "SELECT: Archive.org");
     if (e)
         snprintf(right, sizeof(right), "L/R  Page %u of %u", (unsigned)(b->cursor / PAGE_SIZE + 1),
                  (unsigned)((b->shownCount + PAGE_SIZE - 1) / PAGE_SIZE));
-    footer(left, e ? right : NULL);
+    footer("START  Exit", e ? right : NULL);
     drawFrameEnd();
 }
 
@@ -194,7 +177,7 @@ void uiConfirm(const Browser *b) {
     drawFrameBegin();
     iconGrid(b);
     drawScreen(SCREEN_BOTTOM, BG);
-    centered(160, 24, 0.7f, WHITE, e->installed ? "Install it again?" : "Install this?");
+    centered(160, 24, 0.7f, WHITE, "Install this?");
     textBox(16, 62, 288, 2, 0.6f, ORANGE, e->title);
     textBox(16, 104, 288, 1, 0.45f, MUTED, e->file);
     drawText(16, 126, 0.45f, MUTED, "Downloads from");
@@ -237,6 +220,5 @@ void uiMessage(const char *title, bool good, const char *body, const char *hint)
 Hit uiHit(int x, int y) {
     if (y >= SEARCH_Y && y < SEARCH_Y + SEARCH_H && x >= 16 && x < 304) return HIT_SEARCH;
     if (y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H && x >= BUTTON_X && x < BUTTON_X + BUTTON_W) return HIT_INSTALL;
-    if (y >= FOOTER_Y && x < 150) return HIT_CATEGORY;
     return HIT_NONE;
 }

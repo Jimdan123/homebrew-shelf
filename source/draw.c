@@ -2,12 +2,8 @@
 #include <3ds.h>
 #include <citro2d.h>
 
-#define MAX_SHEETS 8
-
 static C3D_RenderTarget *targets[2];
 static C2D_TextBuf textBuf;
-static C2D_SpriteSheet sheets[MAX_SHEETS];
-static int sheetCount;
 static bool c3d, c2d;
 
 bool drawInit(void) {
@@ -22,7 +18,6 @@ bool drawInit(void) {
 }
 
 void drawExit(void) {
-    for (int i = 0; i < sheetCount; i++) C2D_SpriteSheetFree(sheets[i]);
     if (textBuf) C2D_TextBufDelete(textBuf);
     if (c2d) C2D_Fini();
     if (c3d) C3D_Fini();
@@ -58,33 +53,4 @@ void drawText(float x, float y, float scale, uint32_t color, const char *text) {
 float drawCharWidth(uint32_t codePoint, float scale) {
     charWidthInfo_s *w = C2D_FontGetCharWidthInfo(NULL, C2D_FontGlyphIndexFromCodePoint(NULL, codePoint));
     return w->charWidth * scale * 30.0f / C2D_FontGetInfo(NULL)->tglp->cellHeight;
-}
-
-bool drawAddIconSheet(const void *data, size_t size) {
-    if (sheetCount == MAX_SHEETS) return false;
-    C2D_SpriteSheet s = C2D_SpriteSheetLoadFromMem(data, size);
-    if (!s) return false;
-    if (!C2D_SpriteSheetCount(s)) {
-        C2D_SpriteSheetFree(s);
-        return false;
-    }
-    C3D_TexSetFilter(C2D_SpriteSheetGetImage(s, 0).tex, GPU_LINEAR, GPU_LINEAR);
-    sheets[sheetCount++] = s;
-    return true;
-}
-
-int drawIconCount(void) {
-    int n = 0;
-    for (int i = 0; i < sheetCount; i++) n += (int)C2D_SpriteSheetCount(sheets[i]);
-    return n;
-}
-
-bool drawIcon(int index, float x, float y, float scale) {
-    if (index < 0) return false;
-    for (int i = 0; i < sheetCount; i++) {
-        int n = (int)C2D_SpriteSheetCount(sheets[i]);
-        if (index < n) return C2D_DrawImageAt(C2D_SpriteSheetGetImage(sheets[i], index), x, y, 0.5f, NULL, scale, scale);
-        index -= n;
-    }
-    return false;
 }
