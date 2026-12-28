@@ -1,0 +1,146 @@
+#include "catalog.h"
+#include <jansson.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+/* The 3DS text console only draws ASCII, so replace everything else. */
+static char *asciiCopy(const char *s) {
+    if (!s) s = "";
+    char *out = malloc(strlen(s) + 1), *o = out;
+    if (!out) return NULL;
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c >= 0x20 && c < 0x7F) *o++ = c;
+        else if (c == '\n' || c == '\t') *o++ = ' ';
+        else if (c >= 0xC0) *o++ = '?'; /* first byte of a UTF-8 character */
+    }
+    *o = 0;
+    return out;
+}
+
+static const char *str(json_t *obj, const char *key) {
+    return json_string_value(json_object_get(obj, key));
+}
+
+static bool arrayHas(json_t *arr, const char *want) {
+    size_t i;
+    json_t *v;
+    json_array_foreach(arr, i, v) {
+        const char *s = json_string_value(v);
+        if (s && !strcmp(s, want)) return true;
+    }
+    return false;
+}
+
+static char *joinCategories(json_t *arr) {
+    char buf[128] = "";
+    size_t i, n = 0;
+    json_t *v;
+    json_array_foreach(arr, i, v) {
+        const char *s = json_string_value(v);
+        if (!s || n + strlen(s) + 3 > sizeof(buf)) continue;
+        n += snprintf(buf + n, sizeof(buf) - n, "%s%s", n ? ", " : "", s);
+    }
+    return asciiCopy(buf);
+}
+
+static void entryFree(Entry *e) {
+    free(e->title);
+    free(e->author);
+    free(e->description);
+    free(e->categories);
+    free(e->file);
+    free(e->url);
+}
+
+static bool addEntry(Catalog *c, json_t *app, const char *file, json_t *dl) {
+    if (c->count == c->capacity) {
+        size_t cap = c->capacity ? c->capacity * 2 : 128;
+        Entry *p = realloc(c->items, cap * sizeof(Entry));
+        if (!p) return false;
+        c->items = p;
+        c->capacity = cap;
+    }
+    Entry e = {
+        .title = asciiCopy(str(app, "title")),
+        .author = asciiCopy(str(app, "author")),
+        .description = asciiCopy(str(app, "description")),
+        .categories = joinCategories(json_object_get(app, "categories")),
+        .file = asciiCopy(file),
+        .url = strdup(str(dl, "url")),
+        .size = (unsigned long long)json_integer_value(json_object_get(dl, "size")),
+    };
+    if (!e.title || !e.author || !e.description || !e.categories || !e.file || !e.url) {
+        entryFree(&e);
+        return false;
+    }
+    c->items[c->count++] = e;
+    return true;
+}
+
+static int byTitle(const void *a, const void *b) {
+    const Entry *x = a, *y = b;
+    int r = strcasecmp(x->title, y->title);
+    return r ? r : strcasecmp(x->file, y->file);
+}
+
+bool catalogParse(Catalog *out, const char *json, size_t len, char *err, size_t errSize) {
+    memset(out, 0, sizeof(*out));
+    json_error_t je;
+    json_t *root = json_loadb(json, len, 0, &je);
+    if (!json_is_array(root)) {
+        snprintf(err, errSize, "Bad catalog: %s", root ? "not a list" : je.text);
+        json_decref(root);
+        return false;
+    }
+
+    size_t i;
+    json_t *app;
+    json_array_foreach(root, i, app) {
+        if (!arrayHas(json_object_get(app, "systems"), "3DS")) continue;
+        const char *file;
+        json_t *dl;
+        json_object_foreach(json_object_get(app, "downloads"), file, dl) {
+            size_t n = strlen(file);
+            const char *url = str(dl, "url");
+            if (n < 4 || strcasecmp(file + n - 4, ".cia")) continue;
+            if (!url || strncmp(url, "https://", 8)) continue;
+            if (!addEntry(out, app, file, dl)) {
+                snprintf(err, errSize, "Out of memory");
+                json_decref(root);
+                catalogFree(out);
+                return false;
+            }
+        }
+    }
+    json_decref(root);
+    if (!out->count) {
+        snprintf(err, errSize, "The catalog has no CIA files");
+        catalogFree(out);
+        return false;
+    }
+    qsort(out->items, out->count, sizeof(Entry), byTitle);
+    return true;
+}
+
+void catalogFree(Catalog *c) {
+    for (size_t i = 0; i < c->count; i++) entryFree(&c->items[i]);
+    free(c->items);
+    memset(c, 0, sizeof(*c));
+}
+
+static bool containsNoCase(const char *hay, const char *needle) {
+    size_t n = strlen(needle);
+    for (; *hay; hay++)
+        if (!strncasecmp(hay, needle, n)) return true;
+    return n == 0;
+}
+
+bool entryMatches(const Entry *e, const char *category, const char *search) {
+    if (category && !containsNoCase(e->categories, category)) return false;
+    if (!search || !*search) return true;
+    return containsNoCase(e->title, search) || containsNoCase(e->author, search) ||
+           containsNoCase(e->description, search);
+}
