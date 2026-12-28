@@ -1,5 +1,10 @@
 name: Build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -9,5 +14,49 @@ jobs:
       - run: make
       - uses: actions/upload-artifact@v4
         with:
+          name: build-files
+          path: |
+            homebrew-shelf.3dsx
+            homebrew-shelf.elf
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish releases
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-files
+      - name: Build makerom and bannertool
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools/bin" && cd "$RUNNER_TEMP/tools"
+          git clone -q https://github.com/3DSGuy/Project_CTR
+          git -C Project_CTR checkout -q d52c2b0e788c2d085763d7c5dcc4b2edd9ffb7d8
+          make -C Project_CTR/makerom deps
+          make -C Project_CTR/makerom
+          git clone -q https://github.com/carstene1ns/3ds-bannertool
+          git -C 3ds-bannertool checkout -q 734d33be79fd3f8c29c6296158f06ac7c5ca9dcb
+          cmake -S 3ds-bannertool -B bt -DCMAKE_BUILD_TYPE=Release
+          cmake --build bt
+          cp Project_CTR/makerom/bin/makerom bt/bannertool bin/
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+      - name: Package the CIA
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            IFS=. read -r MAJOR MINOR MICRO <<< "${GITHUB_REF_NAME#v}"
+            export MAJOR MINOR MICRO
+          fi
+          meta/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
           name: homebrew-shelf
-          path: homebrew-shelf.3dsx
+          path: |
+            homebrew-shelf.3dsx
+            homebrew-shelf.cia
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" homebrew-shelf.cia homebrew-shelf.3dsx --title "Homebrew Shelf $GITHUB_REF_NAME" --notes "Install the CIA with FBI, or copy the 3DSX to the 3ds folder on your SD card. Needs custom firmware (Luma3DS)."

@@ -35,6 +35,7 @@ TARGET		:=	homebrew-shelf
 APP_TITLE	:=	Homebrew Shelf
 APP_DESCRIPTION	:=	Browse and install 3DS homebrew
 APP_AUTHOR	:=	Khang
+ICON		:=	meta/icon.png
 BUILD		:=	build
 SOURCES		:=	source
 DATA		:=	data
